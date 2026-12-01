@@ -1,0 +1,8 @@
+.git
+.idea
+.vscode
+**/target
+k8s
+.env
+*.md
+!resolution-agents/src/main/resources/policies/*.md

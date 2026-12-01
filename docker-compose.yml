@@ -1,0 +1,142 @@
+name: failed-transaction-resolution
+
+x-db-env: &db-env
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_USER: ftr
+  DB_PASSWORD: ftr
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ftr
+      POSTGRES_PASSWORD: ftr
+      POSTGRES_DB: postgres
+    volumes:
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ftr -d agents"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    ports:
+      - "29092:29092"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  mock-bank-service:
+    build:
+      context: .
+      args:
+        MODULE: mock-bank-service
+    ports:
+      - "8083:8083"
+
+  order-service:
+    build:
+      context: .
+      args:
+        MODULE: order-service
+    environment:
+      <<: *db-env
+      DB_NAME: orders
+      PAYMENT_GATEWAY_PROVIDER: ${PAYMENT_GATEWAY_PROVIDER:-simulated}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8082:8082"
+
+  complaint-service:
+    build:
+      context: .
+      args:
+        MODULE: complaint-service
+    environment:
+      <<: *db-env
+      DB_NAME: complaints
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+
+  transaction-mcp-server:
+    build:
+      context: .
+      args:
+        MODULE: transaction-mcp-server
+    environment:
+      ORDER_SERVICE_URL: http://order-service:8082
+      BANK_SERVICE_URL: http://mock-bank-service:8083
+    ports:
+      - "8084:8084"
+
+  resolution-agents:
+    build:
+      context: .
+      args:
+        MODULE: resolution-agents
+    environment:
+      <<: *db-env
+      DB_NAME: agents
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MCP_SERVER_URL: http://transaction-mcp-server:8084
+      ORDER_SERVICE_URL: http://order-service:8082
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?Set ANTHROPIC_API_KEY in .env}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5-5}
+      AUTO_REFUND_LIMIT: ${AUTO_REFUND_LIMIT:-50000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      transaction-mcp-server:
+        condition: service_started
+    # The MCP client connects at startup; if the MCP server is still booting, restart and retry.
+    restart: on-failure
+
+  api-gateway:
+    build:
+      context: .
+      args:
+        MODULE: api-gateway
+    environment:
+      COMPLAINT_SERVICE_URL: http://complaint-service:8081
+      ORDER_SERVICE_URL: http://order-service:8082
+    depends_on:
+      - complaint-service
+      - order-service
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

@@ -1,0 +1,63 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: resolution-agents
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:agents}
+    username: ${DB_USER:ftr}
+    password: ${DB_PASSWORD:ftr}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    consumer:
+      auto-offset-reset: earliest
+      # One complaint per poll: a model call can take a while, and a slow batch
+      # would otherwise exceed max.poll.interval.ms and trigger a rebalance.
+      max-poll-records: 1
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        max.poll.interval.ms: 900000
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: com.ftr.common.events
+  ai:
+    anthropic:
+      api-key: ${ANTHROPIC_API_KEY}
+    mcp:
+      client:
+        type: SYNC
+        request-timeout: 30s
+        sse:
+          connections:
+            transactions:
+              url: ${MCP_SERVER_URL:http://localhost:8084}
+
+ftr:
+  llm:
+    model: ${ANTHROPIC_MODEL:claude-opus-5-5}
+    max-tokens: 16000
+  order-service-url: ${ORDER_SERVICE_URL:http://localhost:8082}
+  resolution:
+    # Refunds above this amount are never automatic.
+    auto-refund-limit: ${AUTO_REFUND_LIMIT:50000}
+  vector:
+    host: ${DB_HOST:localhost}
+    port: ${DB_PORT:5432}
+    database: ${DB_NAME:agents}
+    user: ${DB_USER:ftr}
+    password: ${DB_PASSWORD:ftr}
+    table: policy_embeddings
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true

@@ -1,0 +1,34 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: order-service
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:orders}
+    username: ${DB_USER:ftr}
+    password: ${DB_PASSWORD:ftr}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+
+payment:
+  gateway:
+    # simulated: gateway status comes from the seeded orders table, no keys needed.
+    # razorpay:  calls Razorpay with test-mode keys (rzp_test_...).
+    provider: ${PAYMENT_GATEWAY_PROVIDER:simulated}
+    razorpay:
+      base-url: https://api.razorpay.com/v1
+      key-id: ${RAZORPAY_KEY_ID:}
+      key-secret: ${RAZORPAY_KEY_SECRET:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true

@@ -1,0 +1,10 @@
+target/
+.env
+k8s/01-secret.yaml
+
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/

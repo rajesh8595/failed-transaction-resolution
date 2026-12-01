@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ftr-config
+  namespace: ftr
+data:
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_USER: ftr
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  COMPLAINT_SERVICE_URL: http://complaint-service:8081
+  ORDER_SERVICE_URL: http://order-service:8082
+  BANK_SERVICE_URL: http://mock-bank-service:8083
+  MCP_SERVER_URL: http://transaction-mcp-server:8084
+  ANTHROPIC_MODEL: claude-opus-5-5
+  AUTO_REFUND_LIMIT: "50000"
+  PAYMENT_GATEWAY_PROVIDER: simulated
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: ftr
+data:
+  init.sql: |
+    create database complaints;
+    create database orders;
+    create database agents;

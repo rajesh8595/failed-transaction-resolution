@@ -1,0 +1,32 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: complaints
+              uri: ${COMPLAINT_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/complaints/**
+            # Orders and payments are read-only from outside. Confirm and refund
+            # are internal calls made by the resolution agent, never routed here.
+            - id: orders-read
+              uri: ${ORDER_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/orders/**,/api/payments/**
+                - Method=GET
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true

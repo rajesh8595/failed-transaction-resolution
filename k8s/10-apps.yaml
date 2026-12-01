@@ -1,0 +1,307 @@
+# The six application services. Images are built from the root Dockerfile, e.g.
+#   docker build --build-arg MODULE=order-service -t ftr/order-service:0.1.0 .
+# Push them to a registry your cluster can pull from and adjust the image names.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-bank-service
+  namespace: ftr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mock-bank-service
+  template:
+    metadata:
+      labels:
+        app: mock-bank-service
+    spec:
+      containers:
+        - name: app
+          image: ftr/mock-bank-service:0.1.0
+          ports:
+            - containerPort: 8083
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8083
+            initialDelaySeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8083
+            initialDelaySeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-bank-service
+  namespace: ftr
+spec:
+  selector:
+    app: mock-bank-service
+  ports:
+    - port: 8083
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  namespace: ftr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      containers:
+        - name: app
+          image: ftr/order-service:0.1.0
+          ports:
+            - containerPort: 8082
+          envFrom:
+            - configMapRef:
+                name: ftr-config
+          env:
+            - name: DB_NAME
+              value: orders
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ftr-secrets
+                  key: DB_PASSWORD
+            - name: RAZORPAY_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: ftr-secrets
+                  key: RAZORPAY_KEY_ID
+            - name: RAZORPAY_KEY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: ftr-secrets
+                  key: RAZORPAY_KEY_SECRET
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8082
+            initialDelaySeconds: 20
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8082
+            initialDelaySeconds: 40
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: ftr
+spec:
+  selector:
+    app: order-service
+  ports:
+    - port: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: complaint-service
+  namespace: ftr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: complaint-service
+  template:
+    metadata:
+      labels:
+        app: complaint-service
+    spec:
+      containers:
+        - name: app
+          image: ftr/complaint-service:0.1.0
+          ports:
+            - containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: ftr-config
+          env:
+            - name: DB_NAME
+              value: complaints
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ftr-secrets
+                  key: DB_PASSWORD
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            initialDelaySeconds: 20
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8081
+            initialDelaySeconds: 40
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: complaint-service
+  namespace: ftr
+spec:
+  selector:
+    app: complaint-service
+  ports:
+    - port: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transaction-mcp-server
+  namespace: ftr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: transaction-mcp-server
+  template:
+    metadata:
+      labels:
+        app: transaction-mcp-server
+    spec:
+      containers:
+        - name: app
+          image: ftr/transaction-mcp-server:0.1.0
+          ports:
+            - containerPort: 8084
+          envFrom:
+            - configMapRef:
+                name: ftr-config
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8084
+            initialDelaySeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8084
+            initialDelaySeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transaction-mcp-server
+  namespace: ftr
+spec:
+  selector:
+    app: transaction-mcp-server
+  ports:
+    - port: 8084
+---
+# Keep this at one replica: the policy index is rebuilt at startup, and a second pod
+# starting would drop the table the first one is reading from.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resolution-agents
+  namespace: ftr
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: resolution-agents
+  template:
+    metadata:
+      labels:
+        app: resolution-agents
+    spec:
+      containers:
+        - name: app
+          image: ftr/resolution-agents:0.1.0
+          ports:
+            - containerPort: 8085
+          envFrom:
+            - configMapRef:
+                name: ftr-config
+          env:
+            - name: DB_NAME
+              value: agents
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ftr-secrets
+                  key: DB_PASSWORD
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ftr-secrets
+                  key: ANTHROPIC_API_KEY
+          resources:
+            requests:
+              memory: 768Mi
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8085
+            initialDelaySeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8085
+            initialDelaySeconds: 60
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: ftr
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: app
+          image: ftr/api-gateway:0.1.0
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ftr-config
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 30
+---
+# The only Service meant to be reached from outside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: ftr
+spec:
+  type: LoadBalancer
+  selector:
+    app: api-gateway
+  ports:
+    - port: 80
+      targetPort: 8080
